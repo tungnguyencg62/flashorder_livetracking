@@ -24,6 +24,9 @@ pub enum AppError {
 
     #[error("Lỗi cache: {0}")]
     Cache(String),
+
+    #[error("Không tìm thấy: {0}")]
+    NotFound(String),
 }
 
 #[derive(serde::Serialize)]
@@ -40,6 +43,7 @@ impl IntoResponse for AppError {
             AppError::Auth(_) => StatusCode::UNAUTHORIZED,
             AppError::Forbidden(_) => StatusCode::FORBIDDEN,
             AppError::Cache(_) => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::NotFound(_) => StatusCode::NOT_FOUND,
         };
         (
             status,

@@ -21,6 +21,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/auth/logout", post(handlers::logout))
         .route("/v1/admin/users/{user_id}/ban", put(handlers::ban_user))
         .route("/v1/products", get(handlers::list_products))
+        .route("/v1/products/{id}", get(handlers::get_product))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -308,6 +309,59 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
+
+        Ok(())
+    }
+    #[sqlx::test]
+    async fn get_product_qua_router_co_trong_db_tra_ve_200(pool: sqlx::PgPool) -> sqlx::Result<()> {
+        let category_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO categories (id, name) VALUES ($1, $2)")
+            .bind(category_id)
+            .bind("Thức uống")
+            .execute(&pool)
+            .await?;
+        let product_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO products (category_id, name, price, stock) VALUES ($1, 'Cà phê', 20000, 30) RETURNING id",
+    )
+    .bind(category_id)
+    .fetch_one(&pool)
+    .await?;
+
+        let app = build_router(AppState::for_test_with_db(pool));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/products/{product_id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn get_product_qua_router_khong_ton_tai_tra_ve_404(
+        pool: sqlx::PgPool,
+    ) -> sqlx::Result<()> {
+        let app = build_router(AppState::for_test_with_db(pool));
+        let random_id = Uuid::new_v4();
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/products/{random_id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         Ok(())
     }

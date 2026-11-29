@@ -1,10 +1,10 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, prelude::FromRow};
 use uuid::Uuid;
 
-#[derive(Debug, FromRow, Serialize)]
+#[derive(Debug, FromRow, Serialize, Deserialize)]
 pub struct Product {
     pub id: Uuid,
     pub category_id: Uuid,
@@ -28,6 +28,13 @@ pub async fn list_products(
     .bind(offset)
     .fetch_all(pool)
     .await
+}
+
+pub async fn find_product_by_id(pool: &PgPool, id: Uuid) -> Result<Option<Product>, sqlx::Error> {
+    sqlx::query_as::<_, Product>("SELECT * FROM products WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 #[derive(Debug, FromRow, Serialize)]
@@ -167,6 +174,35 @@ mod tests {
         let page_2 = list_products(&pool, 2, 2).await?;
         assert_eq!(page_2.len(), 1);
 
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn find_product_by_id_tim_thay_dung_san_pham(pool: PgPool) -> sqlx::Result<()> {
+        let category_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO categories (id, name) VALUES ($1, $2)")
+            .bind(category_id)
+            .bind("Đồ ăn")
+            .execute(&pool)
+            .await?;
+
+        let product_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO products (category_id, name, price, stock) VALUES ($1, 'Bánh mì', 15000, 20) RETURNING id",
+    )
+    .bind(category_id)
+    .fetch_one(&pool)
+    .await?;
+
+        let found = find_product_by_id(&pool, product_id).await?;
+
+        assert_eq!(found.map(|p| p.name), Some("Bánh mì".to_string()));
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn find_product_by_id_khong_ton_tai_tra_ve_none(pool: PgPool) -> sqlx::Result<()> {
+        assert!(find_product_by_id(&pool, Uuid::new_v4()).await?.is_none());
         Ok(())
     }
 }

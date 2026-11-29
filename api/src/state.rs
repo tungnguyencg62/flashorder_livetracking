@@ -2,15 +2,15 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use crate::{config::Config, revocation::RevocationStore};
+use crate::{cache::ProductCache, config::Config, revocation::RevocationStore};
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
     pub db: PgPool,
     pub revocation: Arc<dyn RevocationStore>,
+    pub product_cache: Arc<dyn ProductCache>,
 }
-
 #[cfg(test)]
 impl AppState {
     /// Dựng AppState cho test KHÔNG cần Postgres thật đang chạy.
@@ -48,6 +48,7 @@ impl AppState {
             }),
             db,
             revocation: Arc::new(crate::revocation::InMemoryRevocationStore::new()),
+            product_cache: Arc::new(crate::cache::InMemoryProductCache::new()),
         }
     }
 }

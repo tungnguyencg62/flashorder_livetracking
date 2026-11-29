@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -187,6 +189,30 @@ pub async fn list_products(
 
     Ok(Json(products))
 }
+pub async fn get_product(
+    State(state): State<AppState>,
+    Path(product_id): Path<Uuid>,
+) -> Result<Json<Product>, AppError> {
+    let cache_key = format!("product:{product_id}");
+
+    if let Some(cached_json) = state.product_cache.get(&cache_key).await {
+        if let Ok(product) = serde_json::from_str::<Product>(&cached_json) {
+            return Ok(Json(product));
+        }
+    }
+
+    let product = repository::find_product_by_id(&state.db, product_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("không tìm thấy sản phẩm".to_string()))?;
+
+    if let Ok(json) = serde_json::to_string(&product) {
+        state
+            .product_cache
+            .set(&cache_key, json, Duration::from_secs(300))
+            .await;
+    }
+    Ok(Json(product))
+}
 
 #[cfg(test)]
 mod tests {
@@ -339,5 +365,35 @@ mod tests {
         let result = list_products(State(state), Query(query)).await;
 
         assert!(matches!(result, Err(AppError::Validation(_))));
+    }
+
+    #[tokio::test]
+    async fn get_product_tra_ve_tu_cache_khong_dung_toi_db() {
+        let state = AppState::for_test(4000); // db là pool lazy, không kết nối được thật
+        let product_id = Uuid::new_v4();
+        let product = Product {
+            id: product_id,
+            category_id: Uuid::new_v4(),
+            name: "Trà sữa (từ cache)".to_string(),
+            description: None,
+            price: rust_decimal::Decimal::new(25000, 0),
+            stock: 10,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        let json = serde_json::to_string(&product).unwrap();
+        state
+            .product_cache
+            .set(
+                &format!("product:{product_id}"),
+                json,
+                Duration::from_secs(60),
+            )
+            .await;
+
+        let result = get_product(State(state), Path(product_id)).await;
+
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap().0.name, "Trà sữa (từ cache)");
     }
 }

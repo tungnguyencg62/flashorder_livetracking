@@ -51,12 +51,15 @@ async fn main() {
     tracing::info!("Đã kết nối Redis");
 
     let revocation: Arc<dyn revocation::RevocationStore> =
-        Arc::new(revocation::RedisRevocationStore::new(redis_conn));
+        Arc::new(revocation::RedisRevocationStore::new(redis_conn.clone()));
+    let product_cache: Arc<dyn cache::ProductCache> =
+        Arc::new(cache::RedisProductCache::new(redis_conn));
 
     let state = AppState {
         config: Arc::new(config),
         db: db,
         revocation: revocation,
+        product_cache: product_cache,
     };
 
     let addr = format!("0.0.0.0:{}", state.config.port);
