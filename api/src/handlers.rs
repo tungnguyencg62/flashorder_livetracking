@@ -1,16 +1,16 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 
 use reqwest::{StatusCode, header::AUTHORIZATION};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     auth::{Admin, AuthUser, Merchant, RequireRole},
     error::AppError::{self},
-    repository::{self, Profile},
+    repository::{self, Product, Profile},
     revocation,
     state::AppState,
 };
@@ -152,6 +152,42 @@ pub async fn ban_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct ListProductsQuery {
+    #[serde(default = "default_page")]
+    page: i64,
+    #[serde(default = "default_per_page")]
+    per_page: i64,
+}
+
+fn default_page() -> i64 {
+    1
+}
+
+fn default_per_page() -> i64 {
+    20
+}
+
+pub async fn list_products(
+    State(state): State<AppState>,
+
+    Query(params): Query<ListProductsQuery>,
+) -> Result<Json<Vec<Product>>, AppError> {
+    if params.page < 1 {
+        return Err(AppError::Validation("page phải >= 1".to_string()));
+    }
+    if !(1..=100).contains(&params.per_page) {
+        return Err(AppError::Validation(
+            "per_page phải trong khoảng 1-100".to_string(),
+        ));
+    }
+
+    let offset = (params.page - 1) * params.per_page;
+    let products = repository::list_products(&state.db, offset, params.per_page).await?;
+
+    Ok(Json(products))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::auth::Claims;
@@ -186,18 +222,7 @@ mod tests {
 
     #[sqlx::test]
     async fn me_upsert_profile_lan_dau_tra_ve_profile_moi(pool: PgPool) -> sqlx::Result<()> {
-        // let state = AppState {
-        //     config: Arc::new(Config {
-        //         port: 4000,
-        //         database_url: String::new(),
-        //         jwt_secret: "test-secret".to_string(),
-        //         jwt_issuer: "http://localhost:9999/auth/v1".to_string(),
-        //         jwt_audience: "authenticated".to_string(),
-        //     }),
-        //     db: pool,
-        //     revocation: Arc::new(crate::revocation::InMemoryRevocationStore::new()),
-        // };
-        let state = AppState::for_test_with_db(4000, pool);
+        let state = AppState::for_test_with_db(pool);
         let claims = Claims {
             sub: Uuid::new_v4(),
             session_id: Uuid::new_v4(),
@@ -289,5 +314,30 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+    #[tokio::test]
+    async fn list_products_tu_choi_page_nho_hon_1() {
+        let state = AppState::for_test(4000);
+        let query = ListProductsQuery {
+            page: 0,
+            per_page: 20,
+        };
+
+        let result = list_products(State(state), Query(query)).await;
+
+        assert!(matches!(result, Err(AppError::Validation(_))));
+    }
+
+    #[tokio::test]
+    async fn list_products_tu_choi_per_page_qua_lon() {
+        let state = AppState::for_test(4000);
+        let query = ListProductsQuery {
+            page: 1,
+            per_page: 101,
+        };
+
+        let result = list_products(State(state), Query(query)).await;
+
+        assert!(matches!(result, Err(AppError::Validation(_))));
     }
 }

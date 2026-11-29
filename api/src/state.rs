@@ -33,12 +33,12 @@ impl AppState {
         let db = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://test")
             .expect("connect_lazy không lỗi vì chưa thực sự mở kết nối");
-        Self::for_test_with_db(port, db)
+        Self::for_test_with_db(db)
     }
-    pub fn for_test_with_db(port: u16, db: PgPool) -> Self {
+    pub fn for_test_with_db(db: PgPool) -> Self {
         AppState {
             config: Arc::new(Config {
-                port,
+                port: 4000,
                 database_url: "postgres://test".to_string(),
                 jwt_secret: "test-secret".to_string(),
                 jwt_issuer: "http://localhost:9999/auth/v1".to_string(),

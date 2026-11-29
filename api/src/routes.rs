@@ -20,6 +20,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/merchant-only", get(handlers::merchant_only_demo))
         .route("/v1/auth/logout", post(handlers::logout))
         .route("/v1/admin/users/{user_id}/ban", put(handlers::ban_user))
+        .route("/v1/products", get(handlers::list_products))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -108,7 +109,7 @@ mod tests {
 
     #[sqlx::test]
     async fn me_qua_router_voi_token_hop_le_tra_ve_200(pool: sqlx::PgPool) {
-        let app = build_router(AppState::for_test_with_db(4000, pool));
+        let app = build_router(AppState::for_test_with_db(pool));
         let token = make_token("test-secret", 3600);
 
         assert_eq!(call_me_path(app, "/v1/me", &token).await, StatusCode::OK);
@@ -280,6 +281,35 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    #[sqlx::test]
+    async fn list_products_qua_router_tra_ve_200(pool: sqlx::PgPool) -> sqlx::Result<()> {
+        let category_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO categories (id, name) VALUES ($1, $2)")
+            .bind(category_id)
+            .bind("Thức uống")
+            .execute(&pool)
+            .await?;
+        sqlx::query("INSERT INTO products (category_id, name, price, stock) VALUES ($1, 'Trà sữa', 25000, 50)")
+        .bind(category_id)
+        .execute(&pool)
+        .await?;
+
+        let app = build_router(AppState::for_test_with_db(pool));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/products")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+
+        Ok(())
     }
 }
 

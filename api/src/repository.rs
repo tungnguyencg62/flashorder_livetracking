@@ -1,7 +1,34 @@
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, prelude::FromRow};
 use uuid::Uuid;
+
+#[derive(Debug, FromRow, Serialize)]
+pub struct Product {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub price: Decimal,
+    pub stock: i32,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+pub async fn list_products(
+    pool: &PgPool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<Product>, sqlx::Error> {
+    sqlx::query_as::<_, Product>(
+        "SELECT * FROM products ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+}
 
 #[derive(Debug, FromRow, Serialize)]
 pub struct Profile {
@@ -54,52 +81,6 @@ pub async fn find_profile_by_id(pool: &PgPool, id: Uuid) -> Result<Option<Profil
         .await
 }
 
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     use crate::config::Config;
-
-//     async fn pool_tu_database_url() -> PgPool {
-//         dotenvy::dotenv().ok();
-//         let config = Config::from_env().expect("cần DATABASE_URL để chạy test này");
-//         PgPool::connect(&config.database_url)
-//             .await
-//             .expect("không kết nối được Postgres — nhớ `docker compose up -d db`")
-//     }
-
-//     #[tokio::test]
-//     async fn insert_roi_tim_lai_dung_profile() {
-//         let pool = pool_tu_database_url().await;
-//         let id = Uuid::new_v4();
-
-//         let inserted = insert_profile(
-//             &pool,
-//             id,
-//             "test@example.com".to_string(),
-//             Some("Test User".to_string()),
-//         )
-//         .await
-//         .expect("insert phải thành công");
-
-//         assert_eq!(inserted.email, "test@example.com");
-//         assert_eq!(inserted.full_name.as_deref(), Some("Test User"));
-
-//         let found = find_profile_by_id(&pool, id)
-//             .await
-//             .expect("query phải thành công")
-//             .expect("phải tìm thấy profile vừa insert");
-
-//         assert_eq!(found.id, id);
-
-//         // Dọn dẹp thủ công — đây chính là nhược điểm sẽ nói ở phần giải thích,
-//         // và sẽ được giải quyết triệt để ở bước 13 bằng #[sqlx::test].
-//         sqlx::query("DELETE FROM profiles WHERE id = $1")
-//             .bind(id)
-//             .execute(&pool)
-//             .await
-//             .ok();
-//     }
-// }
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +137,35 @@ mod tests {
             .fetch_one(&pool)
             .await?;
         assert_eq!(count, 1);
+
+        Ok(())
+    }
+    #[sqlx::test]
+    async fn list_products_tra_ve_dung_thu_tu_va_gioi_han(pool: PgPool) -> sqlx::Result<()> {
+        let category_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO categories (id, name) VALUES ($1, $2)")
+            .bind(category_id)
+            .bind("Đồ ăn nhanh")
+            .execute(&pool)
+            .await?;
+
+        for i in 1..=3i64 {
+            sqlx::query(
+                "INSERT INTO products (category_id, name, price, stock) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(category_id)
+            .bind(format!("Sản phẩm {i}"))
+            .bind(Decimal::new(10000 * i, 0))
+            .bind(100)
+            .execute(&pool)
+            .await?;
+        }
+
+        let page_1 = list_products(&pool, 2, 0).await?;
+        assert_eq!(page_1.len(), 2);
+
+        let page_2 = list_products(&pool, 2, 2).await?;
+        assert_eq!(page_2.len(), 1);
 
         Ok(())
     }
